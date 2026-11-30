@@ -1,85 +1,33 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/app/lib";
+import { minimumBidPence, parseBid } from "@/app/challenge/bidding";
 
 export async function POST(request: Request) {
+  let bid;
   try {
-    const body = await request.json();
-
-    const lotId = String(body.lotId || "");
-    const bidderName = String(body.bidderName || "").trim();
-    const amount = Number(body.amount);
-
-    if (!lotId || !bidderName || !Number.isFinite(amount)) {
-      return NextResponse.json(
-        { error: "Please enter your name and bid amount." },
-        { status: 400 }
-      );
-    }
-
-    const amountPence = Math.round(amount * 100);
-
-    if (amountPence <= 0) {
-      return NextResponse.json(
-        { error: "Please enter a bid greater than £0." },
-        { status: 400 }
-      );
-    }
-
+    bid = parseBid(await request.json());
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof SyntaxError ? "Invalid bid details." : error instanceof Error ? error.message : "Invalid bid details." }, { status: 400 });
+  }
+  try {
     const result = await prisma.$transaction(async (tx) => {
-      const lot = await tx.lot.findUnique({
-        where: { id: lotId },
-      });
-
-      if (!lot || !lot.active) {
-        throw new Error("LOT_CLOSED");
-      }
-
-      const current = await tx.bid.findFirst({
-        where: { lotId },
-        orderBy: [
-          { amountPence: "desc" },
-          { createdAt: "asc" },
-        ],
-      });
-
-      if (current && amountPence <= current.amountPence) {
-        throw new Error(`MINIMUM:${current.amountPence + 100}`);
-      }
-
-      return tx.bid.create({
-        data: {
-          lotId,
-          bidderName,
-          amountPence,
-        },
-      });
+      // Serialize bids with each other and with admin closure of this lot.
+      await tx.$queryRaw`SELECT "id" FROM "Lot" WHERE "id" = ${bid.lotId} FOR UPDATE`;
+      const lot = await tx.lot.findUnique({ where: { id: bid.lotId } });
+      if (!lot || !lot.active) throw new Error("LOT_CLOSED");
+      const current = await tx.bid.findFirst({ where: { lotId: bid.lotId }, orderBy: [{ amountPence: "desc" }, { createdAt: "asc" }] });
+      const minimum = minimumBidPence(lot, current?.amountPence ?? null);
+      if (bid.amountPence < minimum) throw new Error(`MINIMUM:${minimum}`);
+      return tx.bid.create({ data: bid });
     });
-
-    return NextResponse.json({
-      ok: true,
-      bidId: result.id,
-    });
+    return NextResponse.json({ ok: true, bidId: result.id });
   } catch (error) {
     const message = error instanceof Error ? error.message : "UNKNOWN";
-
-    if (message === "LOT_CLOSED") {
-      return NextResponse.json(
-        { error: "This golf club has been sold and is closed for bidding." },
-        { status: 409 }
-      );
-    }
-
+    if (message === "LOT_CLOSED") return NextResponse.json({ error: "This auction is closed for bidding." }, { status: 409 });
     if (message.startsWith("MINIMUM:")) {
       const minimum = Number(message.split(":")[1]) / 100;
-      return NextResponse.json(
-        { error: `Your bid must be at least £${minimum.toFixed(0)}.` },
-        { status: 409 }
-      );
+      return NextResponse.json({ error: `Your bid must be at least £${minimum.toFixed(2)}.` }, { status: 409 });
     }
-
-    return NextResponse.json(
-      { error: "We couldn't place that bid. Please try again." },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "We couldn't place that bid. Please try again." }, { status: 500 });
   }
 }

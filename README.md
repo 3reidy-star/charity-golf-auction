@@ -116,8 +116,7 @@ Run `npm run test:breakfast` to check name validation and winner selection.
 
 The banner at the top of `/squares` (and the auction home page) links to `/voting`,
 so the existing pinned WhatsApp link remains useful. The ballot has New Members
-Role (Jose Cubides, Joe Andrews, Adrian Baines) and Media (Joe Andrews, Carl
-Thomas). One selection per role is required, with an abstain option; at least
+Role (Jose Cubides, Joe Andrews, Adrian Baines) and Media (Joe Andrews). One selection per role is required, with an abstain option; at least
 one candidate must be chosen. Joe Andrews may be selected for either or both
 roles. No name, member number or login is requested.
 
@@ -139,3 +138,29 @@ closed election. The existing production schema preparation runs this additive
 SQL after Drive-In setup; preview/local builds still skip database changes.
 
 Run `npm run test:voting` for candidate validation and browser-token checks.
+
+
+## Captain & Pro Challenge
+
+The home page `/` now runs one auction to take on Tim (Captain) and Shane (Pro)
+together. Name/team entry and bids use the existing Lot/Bid storage, with a
+separate fixed lot ID `captain-pro-challenge`. The default first bid and minimum
+increase are £5. No closing date or voucher expiry is displayed; admin closes
+bidding using **Close bidding** on the challenge lot. Existing admin bid history,
+winner correction and reopen controls apply. The public highest bid refreshes
+every 10 seconds; name and amount inputs survive refreshes.
+
+The course auction is preserved at `/courses`, including its bid history and
+admin controls. It is not linked from the public home page. Its query excludes
+the challenge, and its totals never include challenge bids. To feature it again,
+move that page's content back to `/` (keep the challenge's separate lot ID).
+
+Production setup inserts only the new challenge lot on first deployment, using
+`scripts/captain-pro-lot.sql`. Repeated deployment never reopens it, resets bids,
+or overwrites admin edits. The stored expiry is a compatibility value for the
+existing voucher schema, not a match deadline. No existing lots are reseeded.
+
+The bid endpoint locks the selected lot while checking its open state and highest
+bid, then enforces that lot's starting bid/minimum increment. Simultaneous bids
+cannot both pass using a stale price; closure and bids use the same lot row lock.
+Run `node --import tsx --test tests/challenge.test.ts` for bidding checks.

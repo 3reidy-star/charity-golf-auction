@@ -11,7 +11,7 @@ if (!process.env.DATABASE_URL) {
   console.error('DATABASE_URL is required to prepare the Drive-In tables.');
   process.exit(1);
 }
-for (const file of ['drive-in-tables.sql', 'committee-voting.sql']) {
+for (const file of ['drive-in-tables.sql', 'committee-voting.sql', 'captain-pro-lot.sql']) {
   const result = spawnSync(process.execPath, [
     path.join(__dirname, '..', 'node_modules', 'prisma', 'build', 'index.js'), 'db', 'execute',
     '--file', path.join(__dirname, file),
